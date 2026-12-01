@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WebView Capability Test</title>
+<style>
+body{margin:0;background:#111;color:#0f0;font-family:monospace;font-size:14px;padding:20px}
+h1{font-size:18px;color:#fff}
+.test{margin:10px 0;padding:10px;background:#222;border-radius:5px}
+.pass{border-left:4px solid #0f0}
+.fail{border-left:4px solid #f00}
+.wait{border-left:4px solid #ff0}
+canvas{display:block;margin:10px 0;border:1px solid #333}
+#log{white-space:pre-wrap;margin-top:20px;padding:10px;background:#000;max-height:300px;overflow-y:auto}
+</style>
+</head>
+<body>
+<h1>WebView Capability Test</h1>
+<div id="results"></div>
+<div id="log"></div>
+
+<script>
+var results = document.getElementById('results');
+var log = document.getElementById('log');
+
+function addLog(msg) {
+  log.textContent += msg + '\n';
+}
+
+function addResult(name, pass, detail) {
+  var div = document.createElement('div');
+  div.className = 'test ' + (pass ? 'pass' : 'fail');
+  div.innerHTML = '<b>' + (pass ? '✓' : '✗') + ' ' + name + '</b><br>' + (detail || '');
+  results.appendChild(div);
+  addLog((pass ? 'PASS' : 'FAIL') + ': ' + name + ' — ' + (detail || ''));
+}
+
+// Test 1: Basic JS
+addResult('JavaScript', true, 'JS works');
+
+// Test 2: Canvas 2D
+try {
+  var c2d = document.createElement('canvas');
+  c2d.width = 200; c2d.height = 50;
+  var ctx = c2d.getContext('2d');
+  ctx.fillStyle = '#0f0';
+  ctx.fillRect(0, 0, 200, 50);
+  ctx.fillStyle = '#000';
+  ctx.font = '16px monospace';
+  ctx.fillText('Canvas 2D OK', 10, 30);
+  results.appendChild(c2d);
+  addResult('Canvas 2D', true, 'Rendering works');
+} catch(e) {
+  addResult('Canvas 2D', false, e.message);
+}
+
+// Test 3: WebGL
+try {
+  var cgl = document.createElement('canvas');
+  cgl.width = 200; cgl.height = 100;
+  var gl = cgl.getContext('webgl') || cgl.getContext('experimental-webgl');
+  if (gl) {
+    gl.clearColor(0.1, 0.5, 0.1, 1.0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    var renderer = gl.getParameter(gl.RENDERER);
+    var vendor = gl.getParameter(gl.VENDOR);
+    results.appendChild(cgl);
+    addResult('WebGL', true, renderer + ' (' + vendor + ')');
+    
+    // Test 3b: WebGL shader compile
+    try {
+      var vs = gl.createShader(gl.VERTEX_SHADER);
+      gl.shaderSource(vs, 'attribute vec4 p;void main(){gl_Position=p;}');
+      gl.compileShader(vs);
+      var fs = gl.createShader(gl.FRAGMENT_SHADER);
+      gl.shaderSource(fs, 'precision mediump float;void main(){gl_FragColor=vec4(0,1,0,1);}');
+      gl.compileShader(fs);
+      var prog = gl.createProgram();
+      gl.attachShader(prog, vs);
+      gl.attachShader(prog, fs);
+      gl.linkProgram(prog);
+      var linked = gl.getProgramParameter(prog, gl.LINK_STATUS);
+      addResult('WebGL Shaders', linked, linked ? 'Compile + link OK' : gl.getProgramInfoLog(prog));
+    } catch(e) {
+      addResult('WebGL Shaders', false, e.message);
+    }
+  } else {
+    addResult('WebGL', false, 'getContext("webgl") returned null');
+  }
+} catch(e) {
+  addResult('WebGL', false, e.message);
+}
+
+// Test 4: Web Workers
+try {
+  var blob = new Blob(['postMessage("worker-ok")'], {type: 'application/javascript'});
+  var url = URL.createObjectURL(blob);
+  var w = new Worker(url);
+  var workerDiv = document.createElement('div');
+  workerDiv.className = 'test wait';
+  workerDiv.innerHTML = '<b>⏳ Web Worker</b><br>Waiting...';
+  results.appendChild(workerDiv);
+  
+  w.onmessage = function(e) {
+    if (e.data === 'worker-ok') {
+      workerDiv.className = 'test pass';
+      workerDiv.innerHTML = '<b>✓ Web Worker</b><br>Blob URL worker works';
+      addLog('PASS: Web Worker');
+    }
+    w.terminate();
+    URL.revokeObjectURL(url);
+  };
+  w.onerror = function(e) {
+    workerDiv.className = 'test fail';
+    workerDiv.innerHTML = '<b>✗ Web Worker</b><br>' + (e.message || 'Failed');
+    addLog('FAIL: Web Worker — ' + (e.message || 'error'));
+  };
+  setTimeout(function() {
+    if (workerDiv.className.indexOf('wait') >= 0) {
+      workerDiv.className = 'test fail';
+      workerDiv.innerHTML = '<b>✗ Web Worker</b><br>Timeout (3s)';
+      addLog('FAIL: Web Worker — timeout');
+    }
+  }, 3000);
+} catch(e) {
+  addResult('Web Worker', false, e.message);
+}
+
+// Test 5: Large inline data (Base122-like)
+try {
+  var bigStr = '';
+  for (var i = 0; i < 100000; i++) bigStr += String.fromCharCode(33 + (i % 90));
+  addResult('Large String (100K chars)', true, 'Created OK, length=' + bigStr.length);
+} catch(e) {
+  addResult('Large String', false, e.message);
+}
+
+// Test 6: TextDecoder (used by Base122)
+try {
+  var td = new TextDecoder('utf-8');
+  var arr = new Uint8Array([72, 101, 108, 108, 111]);
+  var decoded = td.decode(arr);
+  addResult('TextDecoder', decoded === 'Hello', decoded === 'Hello' ? 'Works' : 'Got: ' + decoded);
+} catch(e) {
+  addResult('TextDecoder', false, e.message);
+}
+
+// Test 7: ArrayBuffer / DataView
+try {
+  var ab = new ArrayBuffer(1024 * 1024); // 1MB
+  var dv = new DataView(ab);
+  dv.setFloat32(0, 3.14);
+  var val = dv.getFloat32(0);
+  addResult('ArrayBuffer 1MB', Math.abs(val - 3.14) < 0.001, 'Alloc + read/write OK');
+} catch(e) {
+  addResult('ArrayBuffer', false, e.message);
+}
+
+// Test 8: Performance.now
+try {
+  var t0 = performance.now();
+  for (var j = 0; j < 1000000; j++) {}
+  var t1 = performance.now();
+  addResult('performance.now()', true, 'Loop 1M iterations: ' + (t1 - t0).toFixed(1) + 'ms');
+} catch(e) {
+  addResult('performance.now()', false, e.message);
+}
+
+// Test 9: UserAgent
+addResult('UserAgent', true, navigator.userAgent);
+
+// Test 10: Page size test
+addResult('Page loaded', true, 'This page is ~5KB. Luna build is 1.3MB inline.');
+</script>
+</body>
+</html>
